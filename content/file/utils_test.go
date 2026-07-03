@@ -376,6 +376,60 @@ func Test_extractTarDirectory_HardLink(t *testing.T) {
 			t.Error("extractTarDirectory() error = nil, wantErr = true")
 		}
 	})
+
+	// Regression test for GHSA-fxhp-mv3v-67qp / CVE-2026-50163: a hardlink whose
+	// linkname is relative must not resolve against the process CWD (which
+	// link(2) does by default) and escape the extract directory.
+	t.Run("hard link with relative linkname must not escape extract dir via process CWD", func(t *testing.T) {
+		cwdDir := t.TempDir()
+		sentinel := filepath.Join(cwdDir, "sentinel.txt")
+		if err := os.WriteFile(sentinel, []byte("secret"), 0600); err != nil {
+			t.Fatalf("failed to write sentinel: %v", err)
+		}
+
+		origWd, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("failed to get cwd: %v", err)
+		}
+		if err := os.Chdir(cwdDir); err != nil {
+			t.Fatalf("failed to chdir: %v", err)
+		}
+		defer func() {
+			if err := os.Chdir(origWd); err != nil {
+				t.Fatalf("failed to restore cwd: %v", err)
+			}
+		}()
+
+		tempDir := t.TempDir()
+		dirName := "base"
+		dirPath := filepath.Join(tempDir, dirName)
+		buf := make([]byte, 1024)
+
+		tarData := createTar(t, []tarEntry{
+			{name: "base/", mode: os.ModeDir | 0777},
+			{name: "base/evil_link", linkname: "sentinel.txt", mode: 0666, isHardLink: true},
+		})
+
+		err = extractTarDirectory(dirPath, dirName, bytes.NewReader(tarData), buf, false)
+		if err != nil {
+			// An error is an acceptable outcome (target does not exist within base).
+			return
+		}
+
+		// If extraction succeeded, the created link must NOT point at the CWD
+		// sentinel file (which would mean it escaped the extract dir).
+		linkInfo, statErr := os.Stat(filepath.Join(dirPath, "evil_link"))
+		if statErr != nil {
+			return
+		}
+		sentinelInfo, statErr := os.Stat(sentinel)
+		if statErr != nil {
+			t.Fatalf("failed to stat sentinel: %v", statErr)
+		}
+		if os.SameFile(linkInfo, sentinelInfo) {
+			t.Fatal("hardlink escaped extract dir: evil_link shares inode with CWD sentinel file")
+		}
+	})
 }
 
 type tarEntry struct {
