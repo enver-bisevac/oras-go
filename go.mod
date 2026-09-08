@@ -1,9 +1,10 @@
 module github.com/enver-bisevac/oras-go/v2
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
-	golang.org/x/sync v0.20.0
+	golang.org/x/sync v0.23.0
+	oras.land/oras-go/v2 v2.6.2
 )
